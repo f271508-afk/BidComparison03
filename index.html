@@ -1,0 +1,474 @@
+<!doctype html>
+<html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>發包採購比價、議價紀錄表</title>
+<meta name="claude:search" content="發包比價表產生器。匯入廠商估價單（PDF、掃描圖、Excel、CSV），由 AI 辨識後核對，自動產生多家廠商比價、議價紀錄表並匯出 Excel。">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+:root{--ink:#000;--line:#8a949e;--paper:#fff;--desk:#e9edf0;--blue:#1d4f91;--red:#b3261e;--low:#fff0a8}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]){--ink:#e6ebf0;--line:#65717d;--paper:#1b222a;--desk:#10151a;--blue:#8fbaf0;--red:#ff9a91;--low:#5c4e0a;color-scheme:dark}}
+@media screen{:root[data-theme=dark]{--ink:#e6ebf0;--line:#65717d;--paper:#1b222a;--desk:#10151a;--blue:#8fbaf0;--red:#ff9a91;--low:#5c4e0a;color-scheme:dark}}
+:root{padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@font-face{font-family:"Num";src:local("Arial Unicode MS"),local("ArialUnicodeMS"),local("Arial");unicode-range:U+0025,U+002B-002E,U+0030-0039}
+.bar b{font-size:150%}
+.sign button{font:inherit;background:none;color:inherit;border:0;padding:0;cursor:pointer}
+@media screen{.sheet .sign{font-size:clamp(10px,calc(95cqw / var(--em,120)),15px)}}
+@media print{.sheet .sign{font-size:min(11px,calc(96cqw / var(--em,120)))}}
+.co{text-align:center;font-size:24px;font-weight:bold;letter-spacing:.2em;min-height:1.5em}
+.cosel select,.cosel input{width:auto;border:1px solid var(--line);padding:2px 6px;text-align:left}.cosel input{width:20em;max-width:100%}
+@media print{.cosel{display:none}.sheet .co{font-size:17px}}
+.co img,.ph img{height:1.4em;vertical-align:-.3em;margin-right:.4em}
+.x.add{color:var(--blue);font-weight:bold;cursor:pointer}
+.sheet.printing{position:absolute;left:-10000px;top:0;width:1600px;margin:0;--ink:#000;--line:#8a949e;--paper:#fff;--blue:#1d4f91;--red:#b3261e;--low:#fff0a8;background:#fff;color:#000}
+.sheet.printing input,.sheet.printing select,.sheet.printing textarea,.sheet.printing .x,.sheet.printing .grip,.sheet.printing .sp,.sheet.printing .cosel{display:none!important}
+.sheet.printing .pv{display:inline}
+.sheet.printing th,.sheet.printing td{white-space:nowrap}
+.sheet.printing textarea+.pv{display:inline-block;width:11em;white-space:normal}
+.sheet.printing .sign{width:100%!important}
+.sheet table td.note{vertical-align:top;text-align:left}
+.sheet table td.note textarea{display:block;width:100%;min-width:9em;text-align:left;resize:none;overflow:hidden;line-height:1.4;padding:0}
+.sheet table td.note .pv{min-height:7em;white-space:pre-wrap;overflow-wrap:anywhere;width:100%;text-align:left;vertical-align:top}
+@media print{.sheet table td.note textarea{display:none}}
+.sheet.printing table td.note textarea{display:none}
+.sheet .ph,.sheet.printing .ph{display:none}
+@media print{.sheet:not(.printing) .ph{display:table-row}.sheet>.co,.sheet>h1,.sheet>.meta{display:none}.sheet{container-type:inline-size;overflow:visible}thead{display:table-header-group}tr,.sign{break-inside:avoid}.sheet .ph th{border:0;padding:0 0 .5em;font-weight:normal}.ph div:nth-child(1){font-size:1.9em;font-weight:bold;letter-spacing:.2em}.ph div:nth-child(2){font-size:1.5em;font-weight:bold}.ph div:nth-child(3){text-align:left;font-size:1.15em}}
+.sheet tr.grp td{background:#dce8f5;font-weight:bold}
+.sheet.printing tr.grp td{background:#dce8f5}
+@media screen and (prefers-color-scheme:dark){:root:not([data-theme=light]) .sheet tr.grp td{background:#263547}}
+:root[data-theme=dark] .sheet tr.grp td{background:#263547}
+*{box-sizing:border-box}
+#review{margin:0 16px 16px;padding:12px;background:var(--paper);border:2px solid var(--blue);overflow-x:auto}
+#review:empty{display:none}
+td input[data-p^="items."][data-p$=".n"]{text-align:left}
+@media screen{.sheet{container-type:inline-size}.sheet table{width:100%;font-size:clamp(10px,calc(95cqw / var(--em,120)),15px)}.sheet th,.sheet td{padding:.1em .3em}.sheet table textarea{width:100%;min-width:9em}.sheet .x{padding:0 1px}.sheet th select{width:auto;min-width:0}}
+.grip{display:block;position:absolute;top:0;bottom:0;right:-4px;width:10px;cursor:col-resize;touch-action:none;border-right:3px solid transparent;z-index:1}
+th:hover>.grip,.grip:focus{border-right-color:var(--blue)}
+@media (hover:none){.grip{border-right-color:var(--line)}}
+.sp{display:block;height:0}
+table.measure .sp{display:none}
+@media print{.grip,.sp{display:none}}
+.pv{display:none}
+.up{color:var(--red)}.down{color:var(--blue)}
+table.measure{position:absolute;left:-99999px;top:0;visibility:hidden;width:max-content;font-size:10px}
+table.measure input,table.measure select,table.measure textarea,table.measure .x,table.measure .grip{display:none}
+table.measure .pv{display:inline}
+table.measure th,table.measure td{padding:.1em .3em;white-space:nowrap}
+table.measure textarea+.pv{display:inline-block;width:11em;white-space:normal;overflow-wrap:anywhere}
+@media print{html,body{width:100%;margin:0}.sheet input,.sheet select,.sheet textarea{display:none!important}.pv{display:inline}.sheet{container-type:inline-size;font-size:8.5px;line-height:1.35}.sheet h1{font-size:15px}.sheet .sign{width:100%!important}.sheet table{width:100%;font-size:min(11px,calc(96cqw / var(--em,120)))}.sheet th,.sheet td{padding:.1em .3em;white-space:nowrap}.sheet textarea+.pv{display:inline-block;width:11em;white-space:normal;overflow-wrap:anywhere}.sign div{height:80px}tr{break-inside:avoid}}#review input{border-bottom:1px solid var(--line)}#review button{border:1px solid var(--blue);margin:8px 8px 0 0}
+body{margin:0;background:var(--desk);color:var(--ink);font:15px/1.5 "Num","DFKai-SB","標楷體","BiauKai","Kaiti TC",serif}
+.bar{display:flex;flex-wrap:wrap;gap:8px;padding:10px 16px;background:#1d4f91;color:#fff;align-items:center}
+.bar b{margin-right:auto}
+button,.btn{font:inherit;border:0;border-radius:3px;padding:6px 12px;background:#fff;color:#1d4f91;cursor:pointer}
+:focus-visible{outline:3px solid #f2a900}
+#msg{padding:6px 16px;min-height:2em}
+.sheet{margin:0 16px 16px;background:var(--paper);padding:16px;overflow-x:auto}
+h1{font-family:"DFKai-SB","標楷體","BiauKai","Kaiti TC",serif;text-align:center;font-size:20px;letter-spacing:.15em;margin:0 0 8px}
+table{border-collapse:collapse;width:100%;white-space:nowrap}
+th,td{border:1px solid var(--line);padding:2px 5px;text-align:center}
+td.r{text-align:right;font-variant-numeric:tabular-nums}
+input,select,textarea{font:inherit;color:inherit;border:0;background:transparent;width:100%;min-width:2em;text-align:inherit}
+td.r input{text-align:right}
+.low{background:var(--low)}
+.final input,.award,.award input{color:var(--ink)}
+.x{color:var(--red);background:none;padding:0 4px}
+.meta{display:flex;gap:24px;flex-wrap:wrap}.meta input{width:18em;text-align:left;border-bottom:1px solid var(--line)}
+.sign{display:grid;grid-template-columns:2fr 3fr 1fr 1fr;margin-top:12px;border:1px solid var(--line)}
+.sign div{height:120px;border-right:1px solid var(--line);padding:4px 8px}
+@media print{@page{size:A3 landscape}body{background:#fff;font-size:10px}.bar,#msg,#review,.x{display:none}.sheet{margin:0;padding:0;overflow:visible}input{min-width:0}*{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+</style></head><body>
+<div class="bar"><b>採購發包比議價表產生器</b>
+<label class="btn" tabindex="0" onkeydown="if(event.key==='Enter')file.click()">匯入廠商估價單<input id="file" type="file" accept=".pdf,image/*,.xlsx,.xls,.csv,.html,.htm" multiple hidden></label>
+<button onclick="template()">下載估價單範本（Excel）</button>
+<button onclick="templateHTML()">下載估價單範本（HTML）</button>
+<button onclick="cw={};saveW();render()">最適欄寬</button>
+<button id="colBtn" onclick="S.hideLowCol=!S.hideLowCol;render()">隱藏各廠商最低單價</button>
+<button onclick="addVendor()">新增廠商</button>
+<button onclick="addGroup()">新增主項目</button>
+<button onclick="addItem()">新增項目</button>
+<button onclick="exportPDF()">下載 PDF</button>
+<button onclick="exportXlsx()">匯出 Excel</button>
+<button onclick="xl.click()">匯入 Excel</button><input id="xl" type="file" accept=".xlsx,.xls,.csv" hidden>
+<button onclick="reset(false)">清空新案</button>
+<button onclick="reset(true)">載入範例</button></div>
+<div id="msg" role="status">目前顯示範例資料（依附件輸入）。開始新案請按「清空新案」。同一廠商再次匯入，會記為下一次報價。</div>
+<div id="review"></div>
+<div class="sheet" id="sheet"></div>
+<script>
+const KEY='bid-compare-v1';
+const V=(name,contact,pre,rounds,note='')=>({name,contact,pre,rounds,note});
+const sample=()=>({proj:'桃園小檜溪A案',work:'鋁模及木模板工程',budget:129106840,pick:1,award:{},awardNote:{},
+items:[['放樣工程','㎡',32367],['模板組立加工(普通、清水模)','㎡',39872],['鋁模組立','㎡',73429],['挑高處支撐架上平面滿鋪','㎡',1391],['回饋價格','式',1]].map(a=>({n:a[0],u:a[1],q:a[2]})),
+vendors:[
+V('嘉組','黃金元 0933-912541','30%',[[160,876,1380,720,-1400000]],'台南、嘉義地上權'),
+V('亨得','陳裴得 0926-307150','20%',[[130,850,1290,700,null],[130,840,1280,700,null],[130,780,1250,650,null],[130,770,1240,650,-1300000],[130,770,1235,650,-1398115]]),
+V('機匯','黃竤霖 0931-061988','30%',[[150,800,1380,800,-1200000],[140,770,1280,770,-1200000]],'原傳統木模廠商，目前以鋁木模方式施作'),
+V('純福','陳進福 0937-056873','20%',[[85,750,1300,500,null],[130,770,1240,650,-1300000]],'原傳統木模廠商，目前以工班代工模式經營'),
+V('勇鴻','張漢淵 0919-812361','30%',[[150,790,1200,600,null]],'目前尚無鋁模實績，無自有工班')]});
+const empty=()=>({proj:'',work:'',budget:0,pick:0,award:{},awardNote:{},items:[],vendors:[]});
+let S;try{S=JSON.parse(localStorage.getItem(KEY))}catch(e){}S=S||sample();
+
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const fmt=n=>n==null?'':Math.round(n).toLocaleString('en-US');
+const num=s=>{let t=String(s??'').replace(/[,\s$元]/g,'').replace(/^\((.*)\)$/,'-$1').replace(/^[−－–]/,'-');return t===''||isNaN(t)?null:+t};
+const final=(v,i)=>{for(let r=v.rounds.length-1;r>=0;r--){const p=v.rounds[r][i];if(p!=null)return p}return null};
+const amt=(p,i)=>p==null?null:Math.round(p*S.items[i].q);
+const awardP=i=>S.award[i]??(S.vendors[S.pick]?final(S.vendors[S.pick],i):null);
+const lowP=i=>{const a=S.vendors.flatMap(v=>v.rounds.map(r=>r[i])).filter(x=>x!=null);return a.length?Math.min(...a):null};
+const lowSum=()=>S.items.reduce((t,_,i)=>t+(amt(lowP(i),i)||0),0);
+const sum=f=>S.items.reduce((t,_,i)=>t+(amt(f(i),i)||0),0);
+const tax=n=>Math.round(n*.05);
+const CN=['壹','貳','參','肆','伍','陸','柒','捌','玖','拾'];
+function label(i){let g=0,n=0,all=0;for(let j=0;j<=i;j++){if(S.items[j].g){g++;n=0}else{n++;all++}}if(S.items[i].g)return CN[g-1]||String(g);return S.items.some(x=>x.g)?(g?'1-'+n:String(n)):String(all)}
+const gsum=(i,f)=>{let t=0;for(let j=i+1;j<S.items.length&&!S.items[j].g;j++)t+=amt(f(j),j)||0;return t};
+function reorder(order){const old=S.items,pick=o=>Object.fromEntries(order.map((x,i)=>[i,typeof x==='number'?o[x]:undefined]).filter(a=>a[1]!==undefined));
+ S.items=order.map(x=>typeof x==='number'?old[x]:x);S.vendors.forEach(v=>v.rounds=v.rounds.map(r=>order.map(x=>typeof x==='number'?r[x]??null:null)));S.award=pick(S.award);S.awardNote=pick(S.awardNote);render()}
+const order=()=>S.items.map((_,i)=>i),newItem=()=>({n:'新項目',u:'㎡',q:0});
+function addGroup(){reorder([...order(),{n:'新主項目',u:'',q:0,g:true},newItem()])}
+function insertItem(i){const o=order();o.splice(i+1,0,newItem());reorder(o)}
+function moveItem(i,d){const o=order(),j=i+d;if(j<0||j>=o.length)return;[o[i],o[j]]=[o[j],o[i]];reorder(o)}
+const tools=i=>`<button class="x add" title="在下方插入子項目" onclick="insertItem(${i})">＋</button><button class="x add" title="上移" onclick="moveItem(${i},-1)">↑</button><button class="x add" title="下移" onclick="moveItem(${i},1)">↓</button><button class="x" title="刪除" onclick="delItem(${i})">✕</button>`;
+const missing=v=>S.items.some((it,i)=>it.q&&final(v,i)==null&&!/回饋/.test(it.n));
+const inp=(path,val,isNum)=>`<input data-p="${path}" ${isNum?'data-n':''} value="${esc(isNum?fmt2(val):val)}">`;
+const fmt2=n=>n==null?'':n.toLocaleString('en-US');
+
+const COS=['中福營造股份有限公司','中毅營造股份有限公司'];
+const LOGO='data:image/png;base64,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';
+const coName=()=>S.company??COS[0];
+function pickCo(v){S.coCustom=v==='*';S.company=S.coCustom?'':v;render();if(S.coCustom)sheet.querySelector('[data-p=company]').focus()}
+function render(){
+const custom=S.coCustom||!COS.includes(coName());
+const vs=S.vendors,span=v=>v.rounds.length+1;
+let h=`<div class="cosel">公司名稱 <select onchange="pickCo(this.value)">${COS.map(c=>`<option ${!custom&&c===coName()?'selected':''}>${c}</option>`).join('')}<option value="*" ${custom?'selected':''}>自訂…</option></select>${custom?` <input data-p="company" placeholder="輸入公司名稱" value="${esc(coName())}">`:''}</div><div class="co">${custom?'':`<img src="${LOGO}" alt="">`}${esc(coName())}</div><h1>發包採購比價、議價紀錄表</h1><div class="meta"><label>專案名稱 ${inp('proj',S.proj)}</label><label>發包項目 ${inp('work',S.work)}</label><label>預算（未稅） ${inp('budget',S.budget,1)}</label></div><table><thead><tr><th rowspan="3">項次<th rowspan="3" style="position:relative">項目名稱<th rowspan="3">單位<th rowspan="3">數量<th rowspan="3">歷史單價`;
+vs.forEach((v,k)=>h+=`<th colspan="${span(v)}">${inp(`vendors.${k}.name`,v.name)}<button class="x" title="移除廠商" onclick="delVendor(${k})">✕</button>`);
+h+=`<th colspan="2">擬定發包 <select data-p="pick" data-n aria-label="擬定發包廠商">${vs.map((v,k)=>`<option value="${k}" ${k==S.pick?'selected':''}>${esc(v.name)}</option>`).join('')}</select>${S.hideLowCol?'':'<th colspan="2">各廠商最低單價'}<th rowspan="3">備註</tr><tr>`;
+vs.forEach((v,k)=>h+=`<th colspan="${span(v)}">${inp(`vendors.${k}.contact`,v.contact)}`);
+h+='<th rowspan="2">單價<th rowspan="2">複價'.repeat(S.hideLowCol?1:2)+'</tr><tr>';
+colBtn.textContent=(S.hideLowCol?'顯示':'隱藏')+'各廠商最低單價';
+vs.forEach(v=>h+=v.rounds.map((_,r)=>`<th>${r==v.rounds.length-1?'最後報價':'第'+(r+1)+'次'}${v.rounds.length>1?`<button class="x" title="刪除此次報價" onclick="delRound(${vs.indexOf(v)},${r})">✕</button>`:''}`).join('')+`<th>複價 <button class="x add" title="新增一次報價" onclick="addRound(${vs.indexOf(v)})">＋</button>`);
+h+='</tr></thead><tbody>';
+S.items.forEach((it,i)=>{
+ const all=vs.map(v=>amt(final(v,i),i)).filter(x=>x!=null),min=Math.min(...all);
+ const name=inp(`items.${i}.n`,it.n).replace('<input','<input size="22"');
+ if(it.g){
+  const cell=x=>`<td class="r">${fmt(x)}`;
+  h+=`<tr class="grp"><td>${label(i)}${tools(i)}<td>${name}<td><td><td>`;
+  vs.forEach(v=>h+='<td>'.repeat(v.rounds.length)+cell(gsum(i,j=>final(v,j))));
+  h+=`<td>${cell(gsum(i,awardP))}${S.hideLowCol?'':'<td>'+cell(gsum(i,lowP))}<td>${inp('awardNote.'+i,S.awardNote[i])}`;
+  return;
+ }
+ h+=`<tr><td>${label(i)}${tools(i)}<td>${name}<td>${inp(`items.${i}.u`,it.u)}<td class="r">${inp(`items.${i}.q`,it.q,1)}<td class="r">${inp(`items.${i}.h`,it.h,1)}`;
+ vs.forEach((v,k)=>{h+=v.rounds.map((p,r)=>`<td class="r ${r==v.rounds.length-1?'final':''} ${p[i]!=null&&p[i]===lowP(i)?'low':''}">${inp(`vendors.${k}.rounds.${r}.${i}`,p[i],1)}`).join('');
+  const a=amt(final(v,i),i);h+=`<td class="r">${fmt(a)}`});
+ h+=`<td class="r award">${inp('award.'+i,awardP(i),1)}<td class="r award">${fmt(amt(awardP(i),i))}${S.hideLowCol?'':`<td class="r">${fmt2(lowP(i))}<td class="r">${fmt(amt(lowP(i),i))}`}<td>${inp('awardNote.'+i,S.awardNote[i])}`;
+});
+const base=sum(awardP);
+const totals=vs.map(v=>sum(i=>final(v,i))),full=totals.filter((_,k)=>!missing(vs[k]));
+const row=(label,f,a,low,b='')=>{h+=`<tr><th colspan="5">${label}`;vs.forEach((v,k)=>h+=`<td colspan="${span(v)}" class="r ${low&&totals[k]===Math.min(...full)&&!missing(v)?'low':''}">${f(totals[k],v,k)}`);h+=`<td colspan="2" class="r award">${a}${S.hideLowCol?'':`<td colspan="2" class="r">${b}`}<td>`};
+row('小計',(t,v)=>fmt(t)+(missing(v)?'（有缺項）':''),fmt(base),1,fmt(lowSum()));
+row('營業稅 5%',t=>fmt(tax(t)),fmt(tax(base)),0,fmt(tax(lowSum())));
+row('合計',t=>fmt(t+tax(t)),fmt(base+tax(base)),1,fmt(lowSum()+tax(lowSum())));
+const diff=(t,b)=>b?`<span class="${t>b?'up':t<b?'down':''}">${(t>b?'▲ ':t<b?'▼ ':'')+fmt(Math.abs(t-b))}</span>`:'';
+const low=lowSum();
+row('與擬定發包差額（未稅）',t=>diff(t,base),'',0,diff(low,base));
+row('與預算差額（未稅）',t=>diff(t,S.budget),diff(base,S.budget),0,diff(low,S.budget));
+const note=(p,v,span)=>`<td colspan="${span}" class="note"><textarea rows="5" data-p="${p}" aria-label="廠商備註">
+${esc(v)}</textarea>`;
+h+='<tr><th colspan="5">廠商備註'+vs.map((v,k)=>note(`vendors.${k}.note`,v.note,span(v))).join('')+note('awardVNote',S.awardVNote??vs[S.pick]?.name,2)+(S.hideLowCol?'':note('lowNote',S.lowNote,2))+note('remark',S.remark,1);
+sheet.innerHTML=h+`</tbody></table><div class="sign"><div>工務管理部</div><div>審核</div><div><button type="button" aria-pressed="${!!S.gm}" onclick="S.gm=!S.gm;render()">${S.gm?'■':'□'} 總經理</button></div><div><button type="button" aria-pressed="${!!S.chair}" onclick="S.chair=!S.chair;render()">${S.chair?'■':'□'} 董事長</button></div></div>`;
+columns();
+sheet.querySelectorAll('input,select,textarea').forEach(el=>{const p=document.createElement('span');p.className='pv';p.textContent=el.tagName==='SELECT'?el.selectedOptions[0]?.text||'':el.value;el.after(p)});
+const m=sheet.querySelector('table').cloneNode(true);m.className='measure';document.body.append(m);sheet.style.setProperty('--em',Math.ceil(m.offsetWidth/10));m.remove();
+const ctx=document.createElement('canvas').getContext('2d');
+sheet.querySelectorAll('table input').forEach(el=>{ctx.font=getComputedStyle(el).font;el.size=1;el.style.minWidth=((ctx.measureText(el.value).width+4)/parseFloat(getComputedStyle(el).fontSize)).toFixed(2)+'em'});
+sheet.querySelector('.sign').style.width=sheet.querySelector('table').offsetWidth+'px';
+sheet.querySelectorAll('td.note textarea').forEach(grow);
+const head=sheet.querySelector('thead'),cells=[...head.rows[head.rows.length-1].parentNode.parentNode.querySelector('tbody tr')?.cells||[]],ph=head.insertRow(0);
+ph.className='ph';ph.innerHTML=`<th colspan="${cells.reduce((n,c)=>n+c.colSpan,0)||100}">${['.co','h1','.meta'].map(q=>'<div></div>').join('')}</th>`;
+ph.querySelectorAll('div')[0].innerHTML=sheet.querySelector('.co').innerHTML;
+ph.querySelectorAll('div')[1].textContent='發包採購比價、議價紀錄表';
+ph.querySelectorAll('div')[2].textContent=`專案名稱 ${S.proj||''}　　發包項目 ${S.work||''}　　預算（未稅） ${fmt2(S.budget)||''}`;
+try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}
+}
+const grow=el=>{el.style.height='auto';el.style.height=el.scrollHeight+2+'px'};
+sheet.addEventListener('input',e=>{const t=e.target;if(t.tagName!=='TEXTAREA')return;
+ const path=t.dataset.p.split('.'),last=path.pop();path.reduce((a,b)=>a[b],S)[last]=t.value;
+ if(t.nextElementSibling)t.nextElementSibling.textContent=t.value;grow(t);
+ try{localStorage.setItem(KEY,JSON.stringify(S))}catch(x){}
+});
+sheet.addEventListener('change',e=>{
+ const t=e.target,k=t.dataset.p;if(!k||t.tagName==='TEXTAREA')return;const path=k.split('.'),last=path.pop(),o=path.reduce((a,b)=>a[b],S);
+ let val='n' in t.dataset?num(t.value):t.value;
+ if(path[0]==='items'&&last==='q')val=val||0;
+ if(k==='pick'){S.award={}}
+ if(path[0]==='award'||k.startsWith('award.')){if(val==null){delete o[last];render();return}}
+ o[last]=val;render();
+});
+const norm=s=>String(s??'').normalize('NFKC').replace(/[\s()、,，。]/g,'').replace('回饋金','回饋價格');
+function parse(rows){
+ const clean=r=>Array.from(r,c=>String(c??'').replace(/\s/g,''));
+ const hi=rows.findIndex(r=>{const c=clean(r);return c.some(x=>x.startsWith('項目'))&&c.includes('單價')});
+ if(hi<0)throw Error('找不到含「項目」與「單價」的標題列');
+ const c=clean(rows[hi]),col=n=>c.findIndex(x=>x.startsWith(n)),N=col('項目'),U=col('單位'),Q=col('數量'),P=col('單價');
+ const out=[];
+ for(const r of rows.slice(hi+1)){
+  const n=String(r[N]??'').trim();if(/^(小計|合計)/.test(n.replace(/\s/g,''))||/^(小計|合計|備註)/.test(clean(r).join('')))break;
+  if(!n)continue;let p=num(r[P]);if(p==null)continue;if(/回饋/.test(n))p=-Math.abs(p);
+  out.push({n,u:r[U]??'',q:num(r[Q])||0,p});
+ }
+ if(!out.length)throw Error('沒有讀到任何單價');return out;
+}
+async function read(f){
+ const buf=await f.arrayBuffer();let wb;
+ if(/\.csv$/i.test(f.name)){let s;try{s=new TextDecoder('utf-8',{fatal:true}).decode(buf)}catch(e){s=new TextDecoder('big5').decode(buf)}wb=XLSX.read(s,{type:'string',raw:true})}
+ else wb=XLSX.read(buf);
+ return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,raw:true,defval:''});
+}
+function merge(data,name){
+ let v=S.vendors.find(v=>v.name===name);const prices=[],added=[],warn=[];
+ if(!v){v=V(name,'','',[]);S.vendors.push(v)}
+ for(const d of data){
+  let i=S.items.findIndex((it,j)=>!it.g&&prices[j]===undefined&&norm(it.n)===norm(d.n));
+  if(i<0){i=S.items.push({n:d.n,u:d.u,q:d.q})-1;added.push(d.n)}
+  else if(d.q&&S.items[i].q!==d.q)warn.push(`「${d.n}」數量 ${fmt(d.q)} 與比價表不同`);
+  prices[i]=d.p;
+ }
+ v.rounds.push(Array.from(S.items,(_,i)=>prices[i]??null));render();
+ return `${name}：匯入第 ${v.rounds.length} 次報價 ${data.length} 項`+(added.length?`（新增：${added.join('、')}）`:'')+(warn.length?`（${warn.join('、')}，仍採比價表數量）`:'');
+}
+let sampler=null;const ready=window.claude?.use?claude.use('sample'):Promise.resolve(null);
+const jpeg=c=>new Promise(r=>c.toBlob(r,'image/jpeg',.9));
+const canvas=(w,h)=>Object.assign(document.createElement('canvas'),{width:w,height:h});
+async function pages(f){
+ if(/\.pdf$/i.test(f.name)){
+  const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer(),isEvalSupported:false}).promise,out=[];
+  for(let n=1;n<=doc.numPages;n++){const p=await doc.getPage(n),b=p.getViewport({scale:1}),vp=p.getViewport({scale:2000/Math.max(b.width,b.height)}),c=canvas(vp.width,vp.height);
+   await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;out.push(await jpeg(c))}
+  return out;
+ }
+ const im=await createImageBitmap(f),k=Math.min(1,2000/Math.max(im.width,im.height)),c=canvas(im.width*k,im.height*k);
+ c.getContext('2d').drawImage(im,0,0,c.width,c.height);return [await jpeg(c)];
+}
+async function scan(f){
+ sampler=sampler||await ready;
+ if(!sampler)throw Error('此檢視環境無法使用 AI 辨識，請在 Claude 中開啟本頁，或改匯入 Excel');
+ const imgs=await pages(f),all={vendor:'',items:[]};
+ for(let n=0;n<imgs.length;n++){
+  msg.textContent=`辨識中：${f.name} 第 ${n+1}/${imgs.length} 頁…`;
+  const r=await sampler.json(`這是台灣營造業的廠商工程估價單其中一頁。只回傳 JSON：{"vendor":"報價廠商名稱，看不到填空字串","items":[{"n":"項目名稱","u":"單位","q":數量,"p":單價,"a":複價}]}。
+只抄錄估價表格中有單價的列，不含小計、稅、合計及條款文字；本頁沒有表格則 items 為空陣列。看不清的數字填 null，不可推算。以手寫修改後的數字為準。回饋金或扣款的單價與複價為負數。業主、營造公司與工程名稱不是報價廠商。
+若與下列既有項目是同一項，n 請完全沿用既有名稱：${JSON.stringify(S.items.map(i=>i.n))}`,{images:[imgs[n]]});
+  all.vendor=all.vendor||r.vendor||'';all.items.push(...(r.items||[]));
+ }
+ if(!all.items.length)throw Error('沒有辨識到估價項目');return all;
+}
+function check(f,r){return new Promise(done=>{
+ const cell=(v,k)=>`<td><input data-k="${k}" value="${esc(v??'')}">`;
+ review.innerHTML=`<b>請對照原件核對：${esc(f.name)}</b><p>廠商名稱 <input id="rv" style="width:16em" value="${esc(r.vendor||f.name.replace(/\.\w+$/,'').split(/[_＿]/)[0])}"></p><table><tr><th>項目<th>單位<th>數量<th>單價<th>檢查</tr>`+r.items.map(d=>{const q=num(d.q),p=num(d.p),a=num(d.a);return `<tr>${cell(d.n,'n')}${cell(d.u,'u')}${cell(q,'q')}${cell(p,'p')}<td>${p==null?'單價看不清':q!=null&&a!=null&&Math.abs(Math.abs(q*p)-Math.abs(a))>1?'⚠ 數量×單價≠複價':''}`}).join('')+'</table><button id="ok">確認匯入</button><button id="skip">略過此檔</button>';
+ ok.onclick=()=>{const data=[...review.querySelectorAll('tr')].slice(1).map(tr=>{const o={};tr.querySelectorAll('input').forEach(i=>o[i.dataset.k]=i.value.trim());let p=num(o.p);if(p!=null&&/回饋/.test(o.n))p=-Math.abs(p);return{n:o.n,u:o.u,q:num(o.q)||0,p}}).filter(d=>d.n&&d.p!=null),name=rv.value.trim();
+  if(!name||!data.length){msg.textContent='請填寫廠商名稱，且至少要有一項單價。';return}review.innerHTML='';done(merge(data,name))};
+ skip.onclick=()=>{review.innerHTML='';done(`${f.name}：已略過`)};
+ msg.textContent='辨識完成，核對後按「確認匯入」。';review.scrollIntoView();
+})}
+let busy=false;
+function parseTable(rows){
+ const t=c=>String(c??'').replace(/\s/g,'');
+ const top=rows.findIndex(r=>r.some(c=>t(c)==='項次'));
+ const sub=rows.findIndex((r,i)=>i>=top&&r.some(c=>t(c)==='複價')&&r.some(c=>/最後報價|第.+次/.test(t(c))));
+ if(top<0||sub<0)throw Error('找不到「項次」、「第N次／最後報價」與「複價」標題');
+ const head=rows.slice(top,sub+1),col=k=>{for(const r of head){const i=r.findIndex(c=>t(c).includes(k)&&!t(c).includes('分類'));if(i>=0)return i}return -1};
+ const N=col('項目'),U=col('單位'),Q=col('數量'),H=col('歷史單價'),body=[],S2=empty();
+ if(N<0)throw Error('找不到「項目名稱」欄');
+ for(const r of rows.slice(sub+1)){const all=r.map(t).join('');if(/小計|合計/.test(all))break;if(t(r[N])){body.push(r);S2.items.push({n:String(r[N]).trim(),u:r[U]??'',q:num(r[Q])||0,h:H<0?null:num(r[H]),g:/^[壹貳參叁肆伍陸柒捌玖拾]+$/.test(t(r[0]))})}}
+ if(!body.length)throw Error('沒有讀到任何項目');
+ const isP=c=>/最後報價|第.+次|單價/.test(t(c));let award=null;
+ rows[sub].forEach((c,end)=>{if(t(c)!=='複價')return;let a=end;while(a>0&&isP(rows[sub][a-1]))a--;if(a===end)return;
+  const names=[];for(const r of head.slice(0,-1))for(let i=a;i<=end;i++){const x=String(r[i]??'').trim();if(x&&!/比價|議價|廠商|報價|單價|複價/.test(t(x))&&!names.includes(x))names.push(x)}
+  if(head.some(r=>t(r[a]).includes('最低單價')))return;
+  const cols=Array.from({length:end-a},(_,k)=>a+k),read=i=>body.map(r=>num(r[i]));
+  if(/擬定/.test(names.join('')+t(rows[sub][a]))){award=read(end-1);return}
+  const rounds=cols.map(read).filter(p=>p.some(x=>x!=null));
+  if(rounds.length)S2.vendors.push(V(names[0]||'廠商'+(S2.vendors.length+1),names[1]||'','',rounds))});
+ if(!S2.vendors.length)throw Error('沒有讀到任何廠商報價');
+ const meta=k=>{for(const r of rows.slice(0,top+1)){const i=r.findIndex(c=>t(c).startsWith(k));if(i>=0){const own=String(r[i]).split(/[:：]/)[1];return own?.trim()||r[i+1]||''}}return ''};
+ S2.proj=meta('專案名稱');S2.work=meta('發包項目')||meta('申請發包項目');S2.budget=num(meta('預算'))||0;
+ const pre=rows.find(r=>r.some(c=>t(c)==='預付款'));
+ if(pre){const x=pre.map(t).filter(c=>/%|％|^0\.\d+$/.test(c));S2.vendors.forEach((v,k)=>v.pre=x[k]||'')}
+ const note=rows.find(r=>r.some(c=>t(c)==='廠商備註'));
+ if(note){let k=0;rows[sub].forEach((c,i)=>{if(t(c)==='複價'&&S2.vendors[k]&&!head.some(r=>t(r[i-1]).includes('最低單價')))S2.vendors[k++].note=String(note[i]??'')})}
+ const M=rows[top].findIndex(c=>t(c)==='備註');
+ if(note){const at=k=>rows[top].findIndex(c=>t(c).includes(k)),A=at('擬定'),B=at('最低單價');if(A>=0)S2.awardVNote=String(note[A]??'');if(B>=0)S2.lowNote=String(note[B]??'');if(M>=0)S2.remark=String(note[M]??'')}
+if(M>=0)body.forEach((r,i)=>{if(r[M])S2.awardNote[i]=String(r[M])});
+ const c0=String(rows[0]?.[0]??'');if(c0&&!/紀錄表|估價單/.test(c0))S2.company=c0;
+ return {data:S2,award};
+}
+function loadTable({data,award}){
+ data.hideLowCol=S.hideLowCol;data.company=data.company??S.company;S=data;
+ if(award){const fin=S.vendors.map(v=>S.items.map((_,i)=>final(v,i))),d=fin.map(p=>p.filter((x,i)=>x!==award[i]).length);S.pick=d.indexOf(Math.min(...d));award.forEach((p,i)=>{if(p!=null&&p!==fin[S.pick][i])S.award[i]=p})}
+ render();msg.textContent=`已匯入比價紀錄表：${S.vendors.length} 家、${S.items.length} 項。`;
+}
+xl.onchange=async()=>{
+ const f=xl.files[0];xl.value='';if(!f)return;
+ if(busy){msg.textContent='上一批仍在處理中。';return}
+ try{
+  if(!window.XLSX)throw Error('無法載入 Excel 元件，請確認網路連線');
+  const rows=await read(f);
+  const table=rows.some(r=>r.some(c=>String(c).trim()==='複價')&&r.some(c=>/最後報價|第.+次/.test(c)));
+  if(!table){msg.textContent=merge(parse(rows),f.name.replace(/\.\w+$/,'').split(/[_＿]/)[0].trim());return}
+  const result=parseTable(rows);
+  if(!S.items.length){loadTable(result);return}
+  review.innerHTML=`<b>匯入「${esc(f.name)}」會取代目前的比價表</b><br><button id="yes">取代並匯入</button><button id="no">取消</button>`;
+  yes.onclick=()=>{review.innerHTML='';loadTable(result)};no.onclick=()=>{review.innerHTML=''};review.scrollIntoView();
+ }catch(e){msg.textContent=`${f.name} 匯入失敗：${e.message}`}
+};
+function alertBox(t){const p=document.createElement('p');p.textContent=t;p.style.color='var(--red)';review.append(p)}
+
+file.onchange=async()=>{
+ const files=[...file.files].sort((a,b)=>a.name.localeCompare(b.name,'zh-Hant',{numeric:true}));file.value='';
+ if(busy){msg.textContent='上一批仍在處理，請先完成核對。';return}busy=true;const log=[];
+ for(const f of files){
+  try{
+   if(/\.html?$/i.test(f.name))log.push(await readQuote(f));
+   else if(/\.(xlsx|xls|csv)$/i.test(f.name))log.push(merge(parse(await read(f)),f.name.replace(/\.\w+$/,'').split(/[_＿]/)[0].trim()));
+   else log.push(await check(f,await scan(f)));
+  }catch(e){const why={not_granted:'未同意使用 AI 辨識，請重新整理頁面後按同意',sampling_disabled:'此帳號無法使用 AI 辨識',rate_limited:'使用次數已達上限，請稍後再試',image_rejected:'圖片格式不支援或檔案過大',images_unavailable:'此檢視環境無法傳送圖片',invalid_json:'辨識結果不完整，請再試一次或裁切只留表格',session_expired:'請重新登入'}[e.code];console.error(e);log.push(`${f.name} 匯入失敗：${why||e.message||e.code}${e.code?'（'+e.code+'）':''}`);alertBox(log[log.length-1])}
+  msg.textContent=log.join('；');
+ }
+ busy=false;
+};
+let cw={};try{cw=JSON.parse(localStorage.getItem(KEY+'-cols'))||{}}catch(e){}
+const saveW=()=>{try{localStorage.setItem(KEY+'-cols',JSON.stringify(cw))}catch(e){}};
+let cols={};
+function applyW(key){const c=cols[key],w=cw[key];if(!c||!w)return;
+ c.sp.style.width=w+'px';
+ for(const tr of sheet.querySelectorAll('tbody tr')){if(tr.cells[0].colSpan>1)continue;const el=tr.cells[c.i].querySelector('input');if(el){el.style.width=w+'px';el.style.minWidth='0'}}
+}
+function columns(){
+ const [a,b,c]=sheet.querySelector('thead').rows,top=[...a.cells];
+ const ths=[...top.slice(0,5),...c.cells,...[...b.cells].slice(S.hideLowCol?-2:-4),top.at(-1)];
+ const keys=['seq','name','unit','qty','hist',...S.vendors.flatMap(v=>[...v.rounds.map((_,r)=>v.name+'|'+r),v.name+'|amt']),'awp','awa',...(S.hideLowCol?[]:['lowp','lowa']),'note'];
+ cols={};
+ ths.forEach((th,i)=>{const key=keys[i];th.style.position='relative';
+  const sp=document.createElement('span');sp.className='sp';
+  const g=document.createElement('span');g.className='grip';g.tabIndex=0;g.dataset.col=key;g.setAttribute('role','separator');g.setAttribute('aria-label','調整欄寬');g.title='左右拖曳調整欄寬，連按兩下還原';
+  th.append(sp,g);cols[key]={th,sp,i};applyW(key)});
+}
+const setW=(key,w)=>{cw[key]=Math.max(30,Math.min(800,Math.round(w)));applyW(key);sheet.querySelectorAll('td.note textarea').forEach(grow);sheet.querySelector('.sign').style.width=sheet.querySelector('table').offsetWidth+'px';saveW()};
+const curW=key=>cw[key]||cols[key].th.clientWidth-10;
+sheet.addEventListener('pointerdown',e=>{const key=e.target.dataset.col;if(!key)return;e.preventDefault();const x=e.clientX,w=curW(key),move=ev=>{if(ev.clientX!==x)setW(key,w+ev.clientX-x)},up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);removeEventListener('pointercancel',up)};addEventListener('pointermove',move);addEventListener('pointerup',up);addEventListener('pointercancel',up)});
+sheet.addEventListener('keydown',e=>{const key=e.target.dataset.col;if(key&&/^Arrow(Left|Right)$/.test(e.key)){e.preventDefault();setW(key,curW(key)+(e.key==='ArrowLeft'?-10:10))}});
+sheet.addEventListener('dblclick',e=>{const key=e.target.dataset.col;if(key){delete cw[key];saveW();render()}});
+let armed='';function sure(k){if(armed===k){armed='';return true}armed=k;msg.textContent='此動作無法復原，請再按一次確認。';setTimeout(()=>armed='',4000);return false}
+const blank=()=>S.items.map(()=>null);
+function addVendor(){let n=S.vendors.length+1;while(S.vendors.some(v=>v.name==='新廠商'+n))n++;S.vendors.push(V('新廠商'+n,'','',[blank()]));render()}
+function addRound(k){S.vendors[k].rounds.push(blank());render();msg.textContent=`${S.vendors[k].name}：已新增一欄報價，空白項目沿用前一次單價。`}
+function delRound(k,r){if(!sure('q'+k+'-'+r))return;S.vendors[k].rounds.splice(r,1);render();msg.textContent='已刪除該次報價。'}
+function addItem(){S.items.push({n:'新項目',u:'㎡',q:0});render()}
+function delItem(i){if(!sure('i'+i))return;const o=order();o.splice(i,1);reorder(o)}
+function delVendor(k){if(!sure('v'+k))return;S.vendors.splice(k,1);S.pick=0;S.award={};render()}
+function reset(demo){if(!sure('r'+demo))return;S=demo?sample():empty();render();msg.textContent=demo?'已載入範例。':'已清空，請匯入估價單。檔名即廠商名稱，例如「亨得_1.xlsx」。'}
+function save(aoa,name){if(!window.XLSX){msg.textContent='無法載入 Excel 元件，請確認網路連線。';return}const wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,sheetFit(aoa),'Sheet1');return saveFile(name,new Blob([XLSX.write(wb,{type:'array',bookType:'xlsx'})]))}
+async function exportPDF(){
+ if(!window.html2canvas||!window.jspdf){msg.textContent='無法載入 PDF 元件，請重新整理頁面。';return}
+ msg.textContent='PDF 製作中…';
+ const box=sheet.cloneNode(true);box.removeAttribute('id');box.classList.add('printing');
+ try{
+  document.body.append(box);
+  // measure row edges before rendering so pages break between rows, never through one
+  const top=box.getBoundingClientRect().top,y=el=>el.getBoundingClientRect(),table=box.querySelector('table');
+  const headEnd=y(table.querySelector('thead')).bottom-top;
+  const cuts=[...table.querySelectorAll('tbody tr')].map(r=>y(r).bottom-top);
+  cuts.push(y(box.querySelector('.sign')).bottom-top);
+  const c=await html2canvas(box,{scale:2,backgroundColor:'#ffffff',windowWidth:1700});
+  const pdf=new jspdf.jsPDF({orientation:'landscape',unit:'mm',format:'a3'}),W=400,H=277,k=W/c.width,r=c.height/y(box).height;
+  const head=Math.round(headEnd*r),room=Math.floor(H/k)-head;
+  let start=head,page=0;
+  while(start<c.height-2){
+   const fits=cuts.map(v=>Math.round(v*r)).filter(v=>v>start&&v-start<=room);
+   let end=c.height-start<=room?c.height:(fits.length?fits[fits.length-1]:start+room);
+   const p=document.createElement('canvas');p.width=c.width;p.height=head+end-start;
+   const x=p.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,p.width,p.height);
+   x.drawImage(c,0,0,c.width,head,0,0,c.width,head);
+   x.drawImage(c,0,start,c.width,end-start,0,head,c.width,end-start);
+   if(page++)pdf.addPage();
+   pdf.addImage(p.toDataURL('image/jpeg',.95),'JPEG',10,10,W,p.height*k);
+   start=end;
+  }
+  for(let n=1;n<=page&&page>1;n++){pdf.setPage(n);pdf.setFontSize(9);pdf.text(`${n} / ${page}`,210,291,{align:'center'})}
+  msg.textContent='PDF 已送出下載。';
+  await saveFile(`比價表_${S.proj||'新案'}.pdf`,pdf.output('blob'));
+ }catch(e){msg.textContent='PDF 未下載：'+(e.message||e.code)}
+ finally{box.remove()}
+}
+function sheetFit(aoa){
+ const ws=XLSX.utils.aoa_to_sheet(aoa),cols=[];
+ // full-width (CJK) characters take two units; a header repeated across a vendor's columns is merged and shares its width
+ const merges=[];
+ aoa.forEach((r,y)=>{if(r.length<2||r[0]==='專案名稱')return;const header=r[0]===''||r[0]==='項次';
+  for(let i=0;i<r.length;){let n=1;if(header&&typeof r[i]==='string'&&r[i])while(r[i+n]===r[i])n++;
+   const w=Math.max(...String(r[i]??'').split('\n').map(t=>[...t].reduce((a,ch)=>a+(ch.charCodeAt(0)>255?2:1),0)));
+   for(let k=i;k<i+n;k++)cols[k]=Math.max(cols[k]||0,Math.ceil(w/n));
+   if(n>1)merges.push({s:{r:y,c:i},e:{r:y,c:i+n-1}});i+=n}});
+ ws['!cols']=Array.from(cols,w=>({wch:Math.min(40,Math.max(6,(w||0)+2))}));
+ ws['!merges']=merges;
+ return ws;
+}
+async function saveFile(name,blob){
+ name=name.replace(/[\\/:*?"<>|]/g,'_');
+ try{
+  const d=window.claude?.use?await claude.use('downloads'):null;
+  if(d){await d.save({filename:name,data:blob});return}
+  const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),10000);
+  if(window.claude)msg.textContent='若沒有開始下載，請先把 HTML 檔存到電腦，再用 Chrome 或 Edge 開啟。';
+ }catch(e){msg.textContent='未下載：'+(e.message||e.code)}
+}
+// script inside the vendor's fill-in file; it saves a copy of itself holding the typed values
+function vendorPage(){
+ const q=JSON.parse(quote.textContent),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+ const f=n=>Math.round(n).toLocaleString('en-US');
+ const inp=(k,v,i)=>`<input data-k="${k}" ${i==null?'':`data-i="${i}"`} value="${esc(v)}">`;
+ app.innerHTML=`<h1>${esc(q.company)}</h1><h2>工程估價單</h2><p>專案名稱：${esc(q.proj)}　工程名稱：${esc(q.work)}</p><p>廠商名稱 ${inp('vendor',q.vendor)} 聯絡人／電話 ${inp('contact',q.contact)}</p><table><tr><th>編號<th>項目<th>單位<th>數量<th>單價<th>複價<th>備註</tr>${q.items.map((it,i)=>it.g?`<tr><th>${it.no}<th colspan="6">${esc(it.n)}`:`<tr><td>${it.no}<td>${esc(it.n)}<td>${esc(it.u)}<td>${f(it.q)}<td>${inp('p',it.p,i)}<td id="a${i}"><td>${inp('memo',it.memo,i)}`).join('')}<tr><th colspan="5">小計<td id="s0"><td><tr><th colspan="5">營業稅 5%<td id="s1"><td><tr><th colspan="5">合計<td id="s2"><td></table>`;
+ const num=v=>{const t=String(v??'').replace(/[,\s]/g,'');return t===''||isNaN(t)?null:+t};
+ const calc=()=>{let s=0;q.items.forEach((it,i)=>{if(it.g)return;let p=num(it.p);if(p!=null&&/回饋/.test(it.n))p=-Math.abs(p);const a=p==null?null:Math.round(p*it.q);document.getElementById('a'+i).textContent=a==null?'':f(a);s+=a||0});s0.textContent=f(s);s1.textContent=f(Math.round(s*.05));s2.textContent=f(s+Math.round(s*.05))};
+ app.oninput=e=>{const t=e.target,i=t.dataset.i;(i==null?q:q.items[i])[t.dataset.k]=t.value;calc()};
+ calc();
+ save.onclick=()=>{
+  if(!q.vendor){alert('請先填寫廠商名稱');return}
+  quote.textContent=JSON.stringify(q).replace(/</g,'\\u003c');
+  const copy=document.documentElement.cloneNode(true);copy.querySelector('#app').innerHTML='';
+  const a=document.createElement('a');a.href=URL.createObjectURL(new Blob(['<!doctype html>'+copy.outerHTML],{type:'text/html'}));a.download=(q.vendor+'_估價單.html').replace(/[\\/:*?"<>|]/g,'_');a.click();
+ };
+}
+function templateHTML(){
+ const data={company:coName(),proj:S.proj,work:S.work,vendor:'',contact:'',items:S.items.map((i,k)=>({no:label(k),g:!!i.g,n:i.n,u:i.u,q:i.q,p:'',memo:''}))};
+ const css='body{font:15px/1.5 "DFKai-SB","標楷體",serif;max-width:1000px;margin:16px auto;padding:0 12px;color:#000;background:#fff}h1,h2{text-align:center;margin:4px}table{border-collapse:collapse;width:100%}th,td{border:1px solid #777;padding:4px 6px;text-align:center}input{font:inherit;width:100%;min-width:6em;border:0;background:#fff8d6}p input{width:14em;max-width:100%}button{font:inherit;padding:8px 16px;margin:12px 8px 0 0}@media print{button{display:none}input{background:none}}';
+ const page=`<!doctype html><html lang="zh-Hant"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>工程估價單</title><style>${css}</style></head><body><p>請在黃色欄位填寫，完成後按「儲存填寫後的估價單」，將下載的檔案回傳。</p><div id="app"></div><button id="save">儲存填寫後的估價單</button><button onclick="print()">列印</button><script type="application/json" id="quote">${JSON.stringify(data).replace(/</g,'\\u003c')}<\/script><script>(${vendorPage})()<\/script></body></html>`;
+ saveFile(`估價單範本_${S.proj||'新案'}.html`,new Blob([page],{type:'text/html'}));
+}
+async function readQuote(f){
+ const el=new DOMParser().parseFromString(await f.text(),'text/html').getElementById('quote');
+ if(!el)throw Error('這不是本工具產生的 HTML 估價單');
+ const q=JSON.parse(el.textContent),name=String(q.vendor||f.name.replace(/\.\w+$/,'').split(/[_＿]/)[0]).trim();
+ const data=(q.items||[]).map(d=>{let p=num(d.p);const n=String(d.n||'');if(p!=null&&/回饋/.test(n))p=-Math.abs(p);return{n,u:d.u,q:num(d.q)||0,p}}).filter(d=>d.n&&d.p!=null);
+ if(!data.length)throw Error('檔案內沒有填寫任何單價');
+ const out=merge(data,name),v=S.vendors.find(v=>v.name===name);
+ if(q.contact)v.contact=String(q.contact);
+ const memo=(q.items||[]).filter(d=>d.memo).map(d=>`${d.n}：${d.memo}`).join('\n');if(memo)v.note=[v.note,memo].filter(Boolean).join('\n');
+ render();return out;
+}
+function template(){save([['工程估價單'],['編號','項目','單位','數量','單價','複價','備註'],...S.items.map((it,i)=>it.g?[label(i),it.n]:[label(i),it.n,it.u,it.q])],'廠商名稱_1.xlsx')}
+function exportXlsx(){
+ const vs=S.vendors,h1=['項次','項目','單位','數量','歷史單價'],h2=['','','','',''];
+ vs.forEach(v=>{v.rounds.forEach((_,r)=>{h1.push(v.name);h2.push('第'+(r+1)+'次')});h1.push(v.name);h2.push('複價')});
+ const L=a=>S.hideLowCol?[]:a;
+ h1.push('擬定發包','擬定發包',...L(['各廠商最低單價','各廠商最低單價']),'備註');h2.push('單價','複價',...L(['單價','複價']),'');
+ const rows=S.items.map((it,i)=>it.g?[label(i),it.n,'','','',...vs.flatMap(v=>[...v.rounds.map(()=>''),gsum(i,j=>final(v,j))]),'',gsum(i,awardP),...L(['',gsum(i,lowP)]),S.awardNote[i]||'']:[label(i),it.n,it.u,it.q,it.h??'',...vs.flatMap(v=>[...v.rounds.map(r=>r[i]??''),amt(final(v,i),i)??'']),awardP(i),amt(awardP(i),i),...L([lowP(i),amt(lowP(i),i)]),S.awardNote[i]||'']);
+ const tot=(label,f)=>['',label,'','','',...vs.flatMap(v=>[...v.rounds.map(()=>''),f(sum(i=>final(v,i)))]),'',f(sum(awardP)),...L(['',f(lowSum())])];
+ save([[coName()],['發包採購比價、議價紀錄表'],['專案名稱',S.proj,'發包項目',S.work,'預算',S.budget],h1,['','','','','',...vs.flatMap(v=>[...v.rounds.map(()=>v.contact),v.contact])],h2,...rows,tot('小計',t=>t),tot('營業稅5%',tax),tot('合計',t=>t+tax(t)),['','廠商備註','','','',...vs.flatMap(v=>[...v.rounds.map(()=>''),v.note]),S.awardVNote??vs[S.pick]?.name??'','',...L([S.lowNote||'','']),S.remark||'']],`比價表_${S.proj||'新案'}.xlsx`);
+}
+render();
+addEventListener('resize',render);
+document.fonts?.ready.then(render);
+</script></body></html>
